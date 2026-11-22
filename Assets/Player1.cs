@@ -16,6 +16,12 @@ public class Player1 : MonoBehaviour
     public float bowDamage = 15f;
     public float arrowSpeed = 10f;
     public Sprite energyOrbSprite;
+    [Header("Dark Ball VFX")]
+    public GameObject darkBallPrefab;
+    public GameObject beamChargingPrefab;
+    public GameObject deathExplosionPrefab;
+    [Header("Melee VFX")]
+    public GameObject slashFirePrefab;
     public LayerMask damageableLayers = ~0;
 
     [Header("Shield")]
@@ -33,6 +39,9 @@ public class Player1 : MonoBehaviour
     private bool isAttacking;
     private LineRenderer slashLine;
     private LineRenderer slashCoreLine;
+    private LineRenderer slashDarkLine;
+    private LineRenderer slashFlameLine;
+    private LineRenderer slashElectricLine;
     private LineRenderer shieldLine;
     private LineRenderer shieldInnerLine;
     private ParticleSystem combatSparks;
@@ -41,11 +50,16 @@ public class Player1 : MonoBehaviour
     private Texture2D generatedOrbTexture;
     private float shieldParticleTimer;
     private float effectTime;
+    private bool isCharging;
+    private GameObject chargingEffect;
+    private Vector3 slashSpriteLocalPosition;
+    private Camera mainCamera;
 
     private void Awake()
     {
         spriteRenderer = GetComponent<SpriteRenderer>();
         body = GetComponent<Rigidbody2D>();
+        mainCamera = Camera.main;
 
         if (spriteRenderer != null)
         {
@@ -62,6 +76,9 @@ public class Player1 : MonoBehaviour
         effectsMaterial = new Material(effectsShader);
         slashLine = CreateLine("SlashBlueGlow", new Color(0.05f, 0.48f, 1f, 0.8f), 0.16f);
         slashCoreLine = CreateLine("SlashRedCore", new Color(1f, 0.12f, 0.3f, 0.95f), 0.055f);
+        slashDarkLine = CreateLine("DarkFlameSlash", new Color(0.08f, 0.015f, 0.16f, 0.95f), 0.24f);
+        slashFlameLine = CreateLine("PurpleFireSlash", new Color(0.72f, 0.16f, 1f, 0.9f), 0.11f);
+        slashElectricLine = CreateLine("ElectricSlash", new Color(0.35f, 0.82f, 1f, 1f), 0.022f);
         shieldLine = CreateLine("ShieldBlueGlow", new Color(0.08f, 0.55f, 1f, 0.6f), 0.14f);
         shieldInnerLine = CreateLine("ShieldRedCore", new Color(1f, 0.12f, 0.32f, 0.9f), 0.045f);
         combatSparks = CreateParticleSystem("CombatSparks", new Color(1f, 0.78f, 0.28f));
@@ -111,7 +128,16 @@ public class Player1 : MonoBehaviour
 
         if (Input.GetKeyDown(KeyCode.L) && !isAttacking && !isShielding)
         {
-            StartCoroutine(ShootArrow());
+            StartCharging();
+        }
+        else if (isCharging)
+        {
+            UpdateChargingEffect();
+
+            if (Input.GetKeyUp(KeyCode.L))
+            {
+                ReleaseDarkBall();
+            }
         }
     }
 
@@ -125,6 +151,23 @@ public class Player1 : MonoBehaviour
         else
         {
             transform.position = nextPosition;
+        }
+    }
+
+    private void LateUpdate()
+    {
+        if (mainCamera == null)
+        {
+            mainCamera = Camera.main;
+        }
+
+        if (mainCamera != null)
+        {
+            mainCamera.transform.position = new Vector3(
+                transform.position.x,
+                transform.position.y,
+                mainCamera.transform.position.z
+            );
         }
     }
 
@@ -151,13 +194,58 @@ public class Player1 : MonoBehaviour
         isAttacking = true;
         ApplyDamageInFront(slashDamage);
 
-        const float duration = 0.24f;
+        GameObject slashEffect = null;
+        if (slashFirePrefab != null)
+        {
+            Vector3 effectPosition = transform.position +
+                (Vector3)(facingDirection * 0.72f) +
+                Vector3.up * 0.05f;
+            Quaternion effectRotation = Quaternion.Euler(
+                0f,
+                facingDirection.x >= 0f ? 0f : 180f,
+                facingDirection.x >= 0f ? -18f : 18f
+            );
+            slashEffect = Instantiate(slashFirePrefab, effectPosition, effectRotation);
+            slashEffect.transform.localScale = Vector3.one * 0.65f;
+
+            ParticleSystem[] particleSystems = slashEffect.GetComponentsInChildren<ParticleSystem>(true);
+            foreach (ParticleSystem particles in particleSystems)
+            {
+                particles.Play(true);
+            }
+        }
+
+        if (spriteRenderer != null)
+        {
+            spriteRenderer.color = new Color(0.72f, 0.62f, 1f, 1f);
+            slashSpriteLocalPosition = spriteRenderer.transform.localPosition;
+        }
+
+        const float duration = 0.5f;
         float elapsed = 0f;
         while (elapsed < duration)
         {
             elapsed += Time.deltaTime;
-            DrawSlashArc(Mathf.Clamp01(elapsed / duration));
+            float progress = Mathf.Clamp01(elapsed / duration);
+
+            if (spriteRenderer != null)
+            {
+                float snap = Mathf.Sin(progress * Mathf.PI);
+                spriteRenderer.transform.localPosition =
+                    new Vector3(facingDirection.x * snap * 0.08f, 0f, 0f);
+            }
             yield return null;
+        }
+
+        if (slashEffect != null)
+        {
+            Destroy(slashEffect);
+        }
+
+        if (spriteRenderer != null)
+        {
+            spriteRenderer.color = Color.white;
+            spriteRenderer.transform.localPosition = slashSpriteLocalPosition;
         }
 
         if (slashLine != null)
@@ -170,71 +258,96 @@ public class Player1 : MonoBehaviour
             slashCoreLine.enabled = false;
         }
 
+        if (slashDarkLine != null)
+        {
+            slashDarkLine.enabled = false;
+        }
+
+        if (slashFlameLine != null)
+        {
+            slashFlameLine.enabled = false;
+        }
+
+        if (slashElectricLine != null)
+        {
+            slashElectricLine.enabled = false;
+        }
+
         isAttacking = false;
     }
 
-    private IEnumerator ShootArrow()
+    private void StartCharging()
     {
+        isCharging = true;
         isAttacking = true;
 
-        const float drawDuration = 0.2f;
-        GameObject chargingOrb = CreateEnergyOrb(
-            "ChargingEnergyOrb",
-            transform.position + (Vector3)(facingDirection * 0.55f),
-            0.45f
-        );
-        if (chargingOrb == null)
+        if (beamChargingPrefab != null)
+        {
+            chargingEffect = Instantiate(
+                beamChargingPrefab,
+                transform.position + (Vector3)(facingDirection * 0.55f),
+                Quaternion.identity
+            );
+            chargingEffect.transform.localScale = Vector3.one * 0.35f;
+            UpdateChargingEffect();
+        }
+    }
+
+    private void UpdateChargingEffect()
+    {
+        if (chargingEffect != null)
+        {
+            chargingEffect.transform.position =
+                transform.position + (Vector3)(facingDirection * 0.55f);
+        }
+    }
+
+    private void ReleaseDarkBall()
+    {
+        isCharging = false;
+
+        if (chargingEffect != null)
+        {
+            Destroy(chargingEffect);
+            chargingEffect = null;
+        }
+
+        StartCoroutine(FlyDarkBall());
+    }
+
+    private IEnumerator FlyDarkBall()
+    {
+        Vector3 spawnPosition = transform.position + (Vector3)(facingDirection * 0.55f);
+        GameObject orb;
+
+        if (darkBallPrefab != null)
+        {
+            orb = Instantiate(darkBallPrefab, spawnPosition, Quaternion.identity);
+            orb.transform.localScale = Vector3.one * 0.22f;
+
+            Rigidbody2D darkBallBody = orb.GetComponent<Rigidbody2D>();
+            if (darkBallBody != null)
+            {
+                darkBallBody.bodyType = RigidbodyType2D.Kinematic;
+                darkBallBody.gravityScale = 0f;
+                darkBallBody.linearVelocity = Vector2.zero;
+            }
+
+            foreach (MonoBehaviour behaviour in orb.GetComponents<MonoBehaviour>())
+            {
+                behaviour.enabled = false;
+            }
+        }
+        else
+        {
+            orb = CreateEnergyOrb("BlueRedEnergyOrb", spawnPosition, 0.6f);
+        }
+
+        if (orb == null)
         {
             isAttacking = false;
             yield break;
         }
-
-        float elapsed = 0f;
-        while (elapsed < drawDuration)
-        {
-            elapsed += Time.deltaTime;
-            if (chargingOrb != null)
-            {
-                chargingOrb.transform.position = transform.position + (Vector3)(facingDirection * 0.55f);
-                chargingOrb.transform.Rotate(0f, 0f, 360f * Time.deltaTime);
-                float pulse = 0.85f + Mathf.Sin(elapsed * 35f) * 0.12f;
-                chargingOrb.transform.localScale = Vector3.one * (0.45f * pulse);
-            }
-
-            yield return null;
-        }
-
-        if (chargingOrb != null)
-        {
-            Destroy(chargingOrb);
-        }
-
-        StartCoroutine(FlyArrow());
-        isAttacking = false;
-    }
-
-    private IEnumerator FlyArrow()
-    {
-        GameObject orb = CreateEnergyOrb(
-            "BlueRedEnergyOrb",
-            transform.position + (Vector3)(facingDirection * 0.55f),
-            0.6f
-        );
-        if (orb == null)
-        {
-            yield break;
-        }
-
-        TrailRenderer trail = orb.AddComponent<TrailRenderer>();
-        trail.time = 0.22f;
-        trail.minVertexDistance = 0.025f;
-        trail.material = effectsMaterial;
-        trail.startWidth = 0.32f;
-        trail.endWidth = 0f;
-        trail.startColor = new Color(0.45f, 0.25f, 1f, 0.8f);
-        trail.endColor = new Color(1f, 0.12f, 0.2f, 0f);
-        trail.sortingOrder = 9;
-        trail.numCapVertices = 4;
 
         const float maxFlightTime = 2f;
         float elapsed = 0f;
@@ -244,8 +357,6 @@ public class Player1 : MonoBehaviour
             float step = arrowSpeed * Time.deltaTime;
             orb.transform.position += (Vector3)(projectileDirection * step);
             orb.transform.Rotate(0f, 0f, 540f * Time.deltaTime);
-            float pulse = 1f + Mathf.Sin(elapsed * 24f) * 0.12f;
-            orb.transform.localScale = Vector3.one * (0.6f * pulse);
 
             Collider2D[] hits = Physics2D.OverlapCircleAll(
                 orb.transform.position,
@@ -261,9 +372,18 @@ public class Player1 : MonoBehaviour
 
                 if (ApplyDamage(hit, bowDamage))
                 {
-                    EmitSparks(orb.transform.position, 12, 2.8f, new Color(0.2f, 0.65f, 1f));
-                    EmitSparks(orb.transform.position, 12, 2.8f, new Color(1f, 0.16f, 0.28f));
+                    Vector3 impactPosition = orb.transform.position;
+                    if (deathExplosionPrefab != null)
+                    {
+                        Instantiate(deathExplosionPrefab, impactPosition, Quaternion.identity);
+                    }
+                    else
+                    {
+                        EmitSparks(impactPosition, 12, 2.8f, new Color(0.2f, 0.65f, 1f));
+                        EmitSparks(impactPosition, 12, 2.8f, new Color(1f, 0.16f, 0.28f));
+                    }
                     Destroy(orb);
+                    isAttacking = false;
                     yield break;
                 }
             }
@@ -273,6 +393,7 @@ public class Player1 : MonoBehaviour
         }
 
         Destroy(orb);
+        isAttacking = false;
     }
 
     private void ApplyDamageInFront(float damage)
@@ -405,8 +526,14 @@ public class Player1 : MonoBehaviour
 
         slashLine.enabled = true;
         slashCoreLine.enabled = true;
+        if (slashDarkLine != null) slashDarkLine.enabled = true;
+        if (slashFlameLine != null) slashFlameLine.enabled = true;
+        if (slashElectricLine != null) slashElectricLine.enabled = true;
         DrawSlashArcLine(slashLine, 0.9f, progress);
         DrawSlashArcLine(slashCoreLine, 0.84f, progress);
+        if (slashDarkLine != null) DrawSlashArcLine(slashDarkLine, 1.02f, progress);
+        if (slashFlameLine != null) DrawSlashArcLine(slashFlameLine, 0.94f, progress);
+        if (slashElectricLine != null) DrawElectricSlash(slashElectricLine, progress);
 
         if (progress < 0.12f)
         {
@@ -429,6 +556,29 @@ public class Player1 : MonoBehaviour
         {
             float angle = (startAngle + sweep * i / segments) * Mathf.Deg2Rad;
             line.SetPosition(i, center + new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * radius);
+        }
+    }
+
+    private void DrawElectricSlash(LineRenderer line, float progress)
+    {
+        if (line == null)
+        {
+            return;
+        }
+
+        const int segments = 12;
+        line.positionCount = segments + 1;
+        float startAngle = facingDirection.x > 0f ? -62f : 118f;
+        float sweep = 144f * progress;
+        Vector3 center = transform.position + (Vector3)(facingDirection * 0.2f);
+
+        for (int i = 0; i <= segments; i++)
+        {
+            float angle = (startAngle + sweep * i / segments) * Mathf.Deg2Rad;
+            float jitter = i % 2 == 0 ? 0.045f : -0.045f;
+            Vector3 position = center +
+                new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * (0.88f + jitter);
+            line.SetPosition(i, position);
         }
     }
 

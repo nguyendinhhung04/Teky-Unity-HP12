@@ -313,7 +313,11 @@ MonoBehaviour:
   slashRange: 1
   bowDamage: 15
   arrowSpeed: 10
-  arrowSprite: {fileID: 0}
+  energyOrbSprite: {fileID: 0}
+  darkBallPrefab: {fileID: 8955618923205666539, guid: 9e48c9e27fce15641926952b8525c0e4, type: 3}
+  beamChargingPrefab: {fileID: 194729345890907093, guid: 777f1f75ec2ef33428bf0b90dca4668e, type: 3}
+  deathExplosionPrefab: {fileID: 2815856322739966612, guid: 2b904dabaabae1a41b6d230b05df9987, type: 3}
+  slashFirePrefab: {fileID: 5313456068782518071, guid: 50f1354827c77ef4b99c4dca0ee3411d, type: 3}
   damageableLayers:
     serializedVersion: 2
     m_Bits: 4294967295

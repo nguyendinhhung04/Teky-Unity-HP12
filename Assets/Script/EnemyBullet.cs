@@ -30,6 +30,7 @@ public class EnemyBullet : MonoBehaviour
 
         // Bỏ qua đạn khác
         if (other.GetComponent<EnemyBullet>() != null) return;
+        if (other.GetComponent<PlayerBullet>() != null) return;
 
         PlayerScript player = other.GetComponentInParent<PlayerScript>();
         if (player != null)

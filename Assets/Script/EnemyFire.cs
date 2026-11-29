@@ -10,10 +10,14 @@ public class EnemyFire : MonoBehaviour
     public GameObject bulletPrefab;     // Kéo Prefab đạn vào (cần Rigidbody2D + Collider2D)
     public float bulletSpeed = 8f;      // Tốc độ đạn
     public float bulletLifeTime = 3f;   // Đạn tự hủy sau bao nhiêu giây
+    // Góc bù nếu hình đạn không quay sang phải (sang phải = 0, hướng lên = -90, hướng xuống = 90, sang trái = 180)
+    public float bulletAngleOffset = 0f;
 
     [Header("Bắn")]
     public float fireCooldown = 1.5f;   // Thời gian chờ giữa 2 lần bắn (giây)
-    public float freezeAfterFire = 0.5f; // Thời gian quái đứng yên khi bắn (giây)
+    public float freezeAfterFire = 0.5f; // Thời gian quái đứng yên sau khi bắn xong (giây)
+    public int turnPerFire = 1;         // Số loạt bắn mỗi lần bắn (3 = bắn 3 loạt liên tiếp)
+    public float timeBetweenTurns = 0.2f; // Thời gian giữa các loạt (giây)
     public int bulletPerFire = 1;       // Số viên đạn mỗi lần bắn
     public float spreadAngle = 15f;     // Góc lệch giữa các viên khi bắn nhiều viên
     public float fireRange = 10f;       // Người chơi trong tầm này mới bắn
@@ -82,9 +86,23 @@ public class EnemyFire : MonoBehaviour
         // Đứng yên: Enemy.Move() dùng speed nên đặt speed = 0
         enemy.speed = 0f;
 
-        Fire(direction);
+        // Bắn turnPerFire loạt liên tiếp
+        int turns = Mathf.Max(1, turnPerFire);
+        for (int t = 0; t < turns; t++)
+        {
+            // Mỗi loạt ngắm lại vị trí hiện tại của người chơi
+            if (enemy.target != null)
+            {
+                direction = (enemy.target.transform.position - firePoint.position).normalized;
+            }
 
-        // Đứng yên 1 nhịp cho đến khi bắn xong
+            Fire(direction);
+
+            // Chờ giữa các loạt (loạt cuối thì không cần chờ)
+            if (t < turns - 1) yield return new WaitForSeconds(timeBetweenTurns);
+        }
+
+        // Đứng yên 1 nhịp sau khi bắn xong
         yield return new WaitForSeconds(freezeAfterFire);
 
         // Bắn xong thì di chuyển tiếp
@@ -115,7 +133,9 @@ public class EnemyFire : MonoBehaviour
             float angle = startAngle + spreadAngle * i;
             Vector2 dir = Quaternion.Euler(0, 0, angle) * direction;
 
-            GameObject clone = Instantiate(bulletPrefab, firePoint.position, Quaternion.identity);
+            // Xoay viên đạn theo hướng bay
+            float rotZ = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg + bulletAngleOffset;
+            GameObject clone = Instantiate(bulletPrefab, firePoint.position, Quaternion.Euler(0, 0, rotZ));
 
             // Gắn script EnemyBullet để đạn gây sát thương = damage của quái
             EnemyBullet bullet = clone.GetComponent<EnemyBullet>();

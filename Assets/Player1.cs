@@ -8,6 +8,12 @@ public class Player1 : MonoBehaviour
     public float moveSpeed = 3.5f;
     public Sprite[] runFrames;
     public float runFrameDuration = 0.08f;
+    [Header("Action Sprites")]
+    public Sprite[] idleFrames;
+    public Sprite[] slashFrames;
+    public Sprite[] shootFrames;
+    public Sprite[] shieldFrames;
+    public float actionFrameDuration = 0.08f;
 
     [Header("Combat")]
     public float health = 100f;
@@ -19,6 +25,9 @@ public class Player1 : MonoBehaviour
     [Header("Dark Ball VFX")]
     public GameObject darkBallPrefab;
     public GameObject beamChargingPrefab;
+    [Min(0f)] public float ultimateMuzzleForward = 0.55f;
+    [Min(0f)] public float ultimateMuzzleHeight = 0.35f;
+    [Range(0.05f, 1f)] public float ultimateBaseScale = 0.22f;
     [Header("Melee VFX")]
     public GameObject slashFirePrefab;
     public LayerMask damageableLayers = ~0;
@@ -37,18 +46,26 @@ public class Player1 : MonoBehaviour
     private float runFrameTimer;
     private bool isShielding;
     private bool isAttacking;
+    private bool isSlashing;
+    private float slashElapsed;
+    private float slashDuration = 0.28f;
     private bool isCharging;
     private bool chargingWithMouse;
     private GameObject chargingEffect;
+    private GameObject shieldEffect;
+    private Vector3 spriteBaseLocalPosition;
+    private Vector3 spriteBaseLocalScale;
+    private float chargingElapsed;
     private Camera mainCamera;
     private float nextSlashTime;
     private float nextDarkBallTime;
     private float nextShieldTime;
     private GUIStyle healthLabelStyle;
+    private bool isDead;
 
     private const float SlashCooldown = 0.5f;
     private const float DarkBallCooldown = 2f;
-    private const float ShieldCooldown = 4f;
+    private const float ShieldCooldown = 2f;
 
     private void Awake()
     {
@@ -66,6 +83,12 @@ public class Player1 : MonoBehaviour
 
     private void Update()
     {
+        if (isDead || health <= 0f)
+        {
+            Die();
+            return;
+        }
+
         movement = new Vector2(
             (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f),
             (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f)
@@ -114,10 +137,16 @@ public class Player1 : MonoBehaviour
                 ReleaseDarkBall();
             }
         }
+
     }
 
     private void FixedUpdate()
     {
+        if (isDead)
+        {
+            return;
+        }
+
         Vector2 nextPosition = (Vector2)transform.position + movement * moveSpeed * Time.fixedDeltaTime;
         if (body != null)
         {
@@ -156,14 +185,71 @@ public class Player1 : MonoBehaviour
         if (isShielding)
         {
             health = Mathf.Max(0f, health - damage * shieldDamageMultiplier);
+        }
+        else
+        {
+            health = Mathf.Max(0f, health - damage);
+        }
+
+        if (health <= 0f)
+        {
+            Die();
+        }
+    }
+
+    public void Die()
+    {
+        if (isDead)
+        {
             return;
         }
 
-        health = Mathf.Max(0f, health - damage);
+        isDead = true;
+        health = 0f;
+        movement = Vector2.zero;
+        isAttacking = false;
+        isSlashing = false;
+        isCharging = false;
+        isShielding = false;
+
+        if (body != null)
+        {
+            body.linearVelocity = Vector2.zero;
+        }
+
+        if (chargingEffect != null)
+        {
+            Destroy(chargingEffect);
+            chargingEffect = null;
+        }
+
+        if (shieldEffect != null)
+        {
+            Destroy(shieldEffect);
+            shieldEffect = null;
+        }
+
     }
 
     private void OnGUI()
     {
+        if (isDead)
+        {
+            GUI.color = new Color(0f, 0f, 0f, 0.75f);
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            GUIStyle gameOverStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = 48,
+                fontStyle = FontStyle.Bold,
+                normal = { textColor = Color.red }
+            };
+            GUI.Label(new Rect(0f, 0f, Screen.width, Screen.height), "GAME OVER", gameOverStyle);
+            return;
+        }
+
         const float barWidth = 220f;
         const float barHeight = 24f;
         const float margin = 16f;
@@ -254,13 +340,14 @@ public class Player1 : MonoBehaviour
     {
         isCharging = true;
         isAttacking = true;
+        chargingElapsed = 0f;
 
         if (beamChargingPrefab != null)
         {
             chargingEffect = Instantiate(
                 beamChargingPrefab,
-                transform.position + (Vector3)(facingDirection * 0.55f),
-                Quaternion.identity
+                GetUltimateMuzzlePosition(),
+                GetAimRotation(facingDirection)
             );
             chargingEffect.transform.localScale = Vector3.one * 0.35f;
             UpdateChargingEffect();
@@ -269,12 +356,16 @@ public class Player1 : MonoBehaviour
 
     private void UpdateChargingEffect()
     {
+        chargingElapsed += Time.deltaTime;
+
         if (chargingEffect != null)
         {
-            chargingEffect.transform.position =
-                transform.position + (Vector3)(facingDirection * 0.55f);
-            chargingEffect.transform.rotation = Quaternion.Euler(
-                0f, 0f, Mathf.Atan2(facingDirection.y, facingDirection.x) * Mathf.Rad2Deg);
+            chargingEffect.transform.position = GetUltimateMuzzlePosition();
+            chargingEffect.transform.rotation = GetAimRotation(facingDirection);
+
+            float pulse = 1f + Mathf.Sin(chargingElapsed * 7f) * 0.12f;
+            float chargeScale = Mathf.Lerp(0.28f, 0.42f, Mathf.PingPong(chargingElapsed * 0.5f, 1f));
+            chargingEffect.transform.localScale = Vector3.one * chargeScale * pulse;
         }
     }
 
@@ -294,7 +385,7 @@ public class Player1 : MonoBehaviour
 
     private IEnumerator FlyDarkBall(Vector2 projectileDirection)
     {
-        Vector3 spawnPosition = transform.position + (Vector3)(projectileDirection * 0.55f);
+        Vector3 spawnPosition = GetUltimateMuzzlePosition(projectileDirection);
         if (darkBallPrefab == null)
         {
             Debug.LogError("Player1 requires the Dark Ball prefab to fire.", this);
@@ -303,7 +394,8 @@ public class Player1 : MonoBehaviour
         }
 
         GameObject orb = Instantiate(darkBallPrefab, spawnPosition, Quaternion.identity);
-        orb.transform.localScale = Vector3.one * 0.22f;
+        orb.transform.localScale = Vector3.one * ultimateBaseScale;
+        orb.transform.rotation = GetAimRotation(projectileDirection);
 
         Rigidbody2D darkBallBody = orb.GetComponent<Rigidbody2D>();
         if (darkBallBody == null)
@@ -335,9 +427,17 @@ public class Player1 : MonoBehaviour
         float elapsed = 0f;
         while (elapsed < maxFlightTime)
         {
+            float pulse = 1f + Mathf.Sin(elapsed * 12f) * 0.06f;
+            orb.transform.localScale = Vector3.one * ultimateBaseScale * pulse;
+            orb.transform.Rotate(0f, 0f, 180f * Time.deltaTime);
+
             float step = arrowSpeed * Time.deltaTime;
             RaycastHit2D[] hits = Physics2D.CircleCastAll(
-                orb.transform.position, 0.22f, projectileDirection, step, damageableLayers);
+                orb.transform.position,
+                Mathf.Max(0.05f, ultimateBaseScale),
+                projectileDirection,
+                step,
+                damageableLayers);
             System.Array.Sort(hits, (first, second) => first.distance.CompareTo(second.distance));
             foreach (RaycastHit2D hit in hits)
             {
@@ -405,12 +505,7 @@ public class Player1 : MonoBehaviour
         Monster monster = hit.GetComponentInParent<Monster>();
         if (monster != null)
         {
-            monster.health -= damage;
-            if (monster.health <= 0f)
-            {
-                monster.gameObject.SetActive(false);
-            }
-
+            monster.HitByPlayerSkill(damage);
             return true;
         }
 
@@ -496,6 +591,34 @@ public class Player1 : MonoBehaviour
         {
             spriteRenderer.flipX = facingDirection.x < 0f;
         }
+    }
+
+    private Vector3 GetUltimateMuzzlePosition()
+    {
+        return GetUltimateMuzzlePosition(facingDirection);
+    }
+
+    private Vector3 GetUltimateMuzzlePosition(Vector2 direction)
+    {
+        direction = direction.sqrMagnitude > 0.0001f
+            ? direction.normalized
+            : Vector2.right;
+
+        return transform.position +
+            (Vector3)(direction * ultimateMuzzleForward) +
+            Vector3.up * ultimateMuzzleHeight;
+    }
+
+    private static Quaternion GetAimRotation(Vector2 direction)
+    {
+        direction = direction.sqrMagnitude > 0.0001f
+            ? direction.normalized
+            : Vector2.right;
+
+        return Quaternion.Euler(
+            0f,
+            0f,
+            Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
     }
 
 }

@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 public class PlayerScript : MonoBehaviour
 {
@@ -16,6 +17,9 @@ public class PlayerScript : MonoBehaviour
     private float runFrameTimer;
     private int runFrameIndex;
     private bool isRunAnimationPlaying;
+    private bool isDead;
+
+    public bool IsDead => isDead;
 
     private void Start()
     {
@@ -29,6 +33,12 @@ public class PlayerScript : MonoBehaviour
 
     private void Update()
     {
+        if (isDead || health <= 0f)
+        {
+            Die();
+            return;
+        }
+
         float moveX = Input.GetAxis("Horizontal");
         float moveY = Input.GetAxis("Vertical");
         bool isRunning = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
@@ -123,6 +133,61 @@ public class PlayerScript : MonoBehaviour
             runFrameTimer -= runFrameDuration;
             runFrameIndex = (runFrameIndex + 1) % runFrames.Length;
             spriteRenderer.sprite = runFrames[runFrameIndex];
+        }
+    }
+
+    public void Die()
+    {
+        if (isDead)
+        {
+            return;
+        }
+
+        isDead = true;
+        health = 0f;
+
+        Rigidbody2D body = GetComponent<Rigidbody2D>();
+        if (body != null)
+        {
+            body.linearVelocity = Vector2.zero;
+        }
+    }
+
+    private void OnGUI()
+    {
+        if (!isDead)
+        {
+            return;
+        }
+
+        float width = 420f;
+        float height = 180f;
+        Rect panel = new Rect(
+            (Screen.width - width) * 0.5f,
+            (Screen.height - height) * 0.5f,
+            width,
+            height);
+
+        GUI.Box(panel, "");
+
+        GUIStyle titleStyle = new GUIStyle(GUI.skin.label)
+        {
+            alignment = TextAnchor.MiddleCenter,
+            fontSize = 36,
+            fontStyle = FontStyle.Bold,
+            normal = { textColor = Color.white }
+        };
+
+        GUI.Label(
+            new Rect(panel.x, panel.y + 30f, panel.width, 50f),
+            "GAME OVER",
+            titleStyle);
+
+        if (GUI.Button(
+            new Rect(panel.x + 110f, panel.y + 105f, 200f, 42f),
+            "Choi lai"))
+        {
+            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
     }
 }

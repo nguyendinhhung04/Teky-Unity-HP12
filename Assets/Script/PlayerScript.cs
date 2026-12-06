@@ -1,193 +1,46 @@
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 public class PlayerScript : MonoBehaviour
 {
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     public float health;
 
-    public float speed = 2f;
-    public float runSpeed = 4f;
-    public Sprite[] runFrames;
-    public float runFrameDuration = 0.08f;
+    public float speed;
 
-    private TealFalconEnemySeries.DarkKnightController darkKnight;
-    private SpriteRenderer spriteRenderer;
-    private Sprite idleSprite;
-    private float runFrameTimer;
-    private int runFrameIndex;
-    private bool isRunAnimationPlaying;
-    private bool isDead;
-
-    public bool IsDead => isDead;
-
-    private void Start()
-    {
-        darkKnight = GetComponent<TealFalconEnemySeries.DarkKnightController>();
-        spriteRenderer = GetComponent<SpriteRenderer>();
-        if (spriteRenderer != null)
-        {
-            idleSprite = spriteRenderer.sprite;
-        }
-    }
+    private bool isDead = false;
 
     private void Update()
     {
-        if (isDead || health <= 0f)
+        // Hết máu -> thua -> chơi lại level hiện tại (giữ nguyên level và skill)
+        if (!isDead && health <= 0)
         {
             Die();
             return;
         }
+        if (isDead) return;
 
         float moveX = Input.GetAxis("Horizontal");
         float moveY = Input.GetAxis("Vertical");
-        bool isRunning = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-        float currentMoveSpeed = isRunning ? runSpeed : speed;
 
-        if (darkKnight != null)
-        {
-            bool isMoving = Mathf.Abs(moveX) > 0.01f || Mathf.Abs(moveY) > 0.01f;
-            darkKnight.animationSpeedOverride = isMoving ? 3.3f : 0f;
-        }
+        Vector3 moveDirection = new Vector3(moveX, moveY, 0) * speed * Time.deltaTime;
 
-        UpdateRunAnimation(Mathf.Abs(moveX) > 0.01f || Mathf.Abs(moveY) > 0.01f);
-
-        if (Mathf.Abs(moveX) > 0.01f)
-        {
-            Vector3 scale = transform.localScale;
-            scale.x = Mathf.Abs(scale.x) * Mathf.Sign(moveX);
-            transform.localScale = scale;
-        }
-
-        Vector3 moveDirection = new Vector3(moveX, moveY, 0f) * currentMoveSpeed * Time.deltaTime;
-        transform.Translate(moveDirection, Space.World);
-
-        if (darkKnight != null && Mathf.Abs(moveX) > 0.01f &&
-            darkKnight.CurrentFightingState == TealFalconEnemySeries.DarkKnightController.FightingState.OnGuard)
-        {
-            darkKnight.ActivateGuard();
-        }
-
-        if (darkKnight == null)
-        {
-            return;
-        }
-
-        if (Input.GetKeyDown(KeyCode.K))
-        {
-            if (darkKnight.CurrentFightingState == TealFalconEnemySeries.DarkKnightController.FightingState.Idle)
-            {
-                darkKnight.ActivateGuard();
-            }
-
-            if (darkKnight.CurrentFightingState == TealFalconEnemySeries.DarkKnightController.FightingState.OnGuard)
-            {
-                darkKnight.ActivateAttack();
-            }
-        }
-
-        if (Input.GetKeyDown(KeyCode.L) &&
-            (darkKnight.CurrentFightingState == TealFalconEnemySeries.DarkKnightController.FightingState.Idle ||
-             darkKnight.CurrentFightingState == TealFalconEnemySeries.DarkKnightController.FightingState.OnGuard))
-        {
-            darkKnight.ActivateBeamAttack();
-        }
+        transform.Translate(moveDirection);
     }
 
-    private void UpdateRunAnimation(bool isMoving)
+    void Die()
     {
-        if (spriteRenderer == null || runFrames == null || runFrames.Length == 0)
-        {
-            return;
-        }
-
-        if (!isMoving)
-        {
-            if (isRunAnimationPlaying)
-            {
-                spriteRenderer.sprite = idleSprite;
-                runFrameTimer = 0f;
-                runFrameIndex = 0;
-                isRunAnimationPlaying = false;
-            }
-
-            return;
-        }
-
-        if (!isRunAnimationPlaying)
-        {
-            runFrameIndex = 0;
-            runFrameTimer = 0f;
-            isRunAnimationPlaying = true;
-            spriteRenderer.sprite = runFrames[runFrameIndex];
-        }
-
-        if (runFrameDuration <= 0f)
-        {
-            return;
-        }
-
-        runFrameTimer += Time.deltaTime;
-        while (runFrameTimer >= runFrameDuration)
-        {
-            runFrameTimer -= runFrameDuration;
-            runFrameIndex = (runFrameIndex + 1) % runFrames.Length;
-            spriteRenderer.sprite = runFrames[runFrameIndex];
-        }
-    }
-
-    public void Die()
-    {
-        if (isDead)
-        {
-            return;
-        }
-
         isDead = true;
-        health = 0f;
+        Debug.Log("Player thua ở level " + PlayerData.PLAYER_LEVEL + " - chơi lại");
 
-        Rigidbody2D body = GetComponent<Rigidbody2D>();
-        if (body != null)
+        if (LevelManager.Instance != null)
         {
-            body.linearVelocity = Vector2.zero;
+            LevelManager.Instance.RestartLevel();
         }
-    }
-
-    private void OnGUI()
-    {
-        if (!isDead)
+        else
         {
-            return;
-        }
-
-        float width = 420f;
-        float height = 180f;
-        Rect panel = new Rect(
-            (Screen.width - width) * 0.5f,
-            (Screen.height - height) * 0.5f,
-            width,
-            height);
-
-        GUI.Box(panel, "");
-
-        GUIStyle titleStyle = new GUIStyle(GUI.skin.label)
-        {
-            alignment = TextAnchor.MiddleCenter,
-            fontSize = 36,
-            fontStyle = FontStyle.Bold,
-            normal = { textColor = Color.white }
-        };
-
-        GUI.Label(
-            new Rect(panel.x, panel.y + 30f, panel.width, 50f),
-            "GAME OVER",
-            titleStyle);
-
-        if (GUI.Button(
-            new Rect(panel.x + 110f, panel.y + 105f, 200f, 42f),
-            "Choi lai"))
-        {
-            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+            // Không có LevelManager thì tự load lại scene
+            UnityEngine.SceneManagement.SceneManager.LoadScene(
+                UnityEngine.SceneManagement.SceneManager.GetActiveScene().buildIndex);
         }
     }
 }

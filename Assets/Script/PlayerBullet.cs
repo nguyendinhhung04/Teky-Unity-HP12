@@ -1,6 +1,6 @@
 using UnityEngine;
 
-// Đạn của người chơi. PlayerFireScript tự gắn script này và đặt damage = bulletDamage.
+// Đạn của người chơi. Player1 tự gắn script này và đặt damage = bulletDamage.
 // Đạn chỉ gây sát thương lên quái (Enemy hoặc kế thừa Enemy), bỏ qua Player.
 public class PlayerBullet : MonoBehaviour
 {
@@ -21,6 +21,7 @@ public class PlayerBullet : MonoBehaviour
     private void HandleHit(Collider2D other)
     {
         // Không gây sát thương lên Player
+        if (other.GetComponentInParent<Player1>() != null) return;
         if (other.GetComponentInParent<PlayerScript>() != null) return;
 
         // Bỏ qua đạn khác (đạn Player và đạn quái)

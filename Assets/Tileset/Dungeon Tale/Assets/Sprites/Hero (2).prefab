@@ -331,8 +331,22 @@ MonoBehaviour:
   damageableLayers:
     serializedVersion: 2
     m_Bits: 4294967295
+  bulletPrefab: {fileID: 8955618923205666539, guid: 9e48c9e27fce15641926952b8525c0e4, type: 3}
+  firePoint: {fileID: 0}
+  keyBind: 323
+  bulletSpeed: 10
+  bulletDamage: 10
+  fireCooldown: 0.2
+  bulletLifeTime: 3
+  bulletPerFire: 1
+  spreadAngle: 15
+  bulletAngleOffset: 0
+  turnPerFire: 1
+  timeBetweenTurns: 0.1
   shieldDamageMultiplier: 0.25
   shieldImpactPrefab: {fileID: 2183146480622160771, guid: 131ad0e894ecda14eac32155d82d6c3d, type: 3}
+  shieldImpactDamage: 25
+  shieldImpactRange: 1.5
 --- !u!4 &960222850906078247 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 7878350319992209165, guid: 61ed7a01b532c17489ff08570db6ce7f, type: 3}

@@ -14,6 +14,11 @@ public class Player1 : MonoBehaviour
     public Sprite[] shootFrames;
     public Sprite[] shieldFrames;
     public float actionFrameDuration = 0.08f;
+    [Header("Jump Animation")]
+    public KeyCode jumpKey = KeyCode.Space;
+    [Min(0.01f)] public float jumpAnimationDuration = 0.42f;
+    [Min(0f)] public float jumpHeight = 0.3f;
+    [Range(0f, 0.3f)] public float jumpStretchAmount = 0.12f;
 
     [Header("Combat")]
     public float health = 100f;
@@ -32,18 +37,42 @@ public class Player1 : MonoBehaviour
     public GameObject slashFirePrefab;
     public LayerMask damageableLayers = ~0;
 
+    [Header("Rapid Fire")]
+    public GameObject bulletPrefab;
+    public Transform firePoint;
+    public KeyCode keyBind = KeyCode.Mouse0;
+    public float bulletSpeed = 10f;
+    public float bulletDamage = 10f;
+    public float fireCooldown = 0.2f;
+    public float bulletLifeTime = 3f;
+    public int bulletPerFire = 1;
+    public float spreadAngle = 15f;
+    public float bulletAngleOffset = 0f;
+    public int turnPerFire = 1;
+    public float timeBetweenTurns = 0.1f;
+
     [Header("Shield")]
     [Range(0f, 1f)]
     public float shieldDamageMultiplier = 0.25f;
     public GameObject shieldImpactPrefab;
+    [Min(0f)] public float shieldImpactDamage = 25f;
+    [Min(0f)] public float shieldImpactRange = 1.5f;
 
     private SpriteRenderer spriteRenderer;
+    private SpriteRenderer animationSourceRenderer;
+    private Transform visualTransform;
+    private Animator characterAnimator;
     private Rigidbody2D body;
     private Sprite idleSprite;
     private Vector2 movement;
     private Vector2 facingDirection = Vector2.right;
-    private int runFrameIndex;
-    private float runFrameTimer;
+    private Sprite[] activeFrameSequence;
+    private int animationFrameIndex;
+    private float animationFrameTimer;
+    private int animatorStateHash;
+    private bool animatorDrivesSprite;
+    private bool isJumping;
+    private float jumpElapsed;
     private bool isShielding;
     private bool isAttacking;
     private bool isSlashing;
@@ -62,6 +91,11 @@ public class Player1 : MonoBehaviour
     private float nextShieldTime;
     private GUIStyle healthLabelStyle;
     private bool isDead;
+    private bool showMonsterContactError;
+    private float nextFireTime;
+    private bool isFiring;
+    public Vector3 mouse;
+    public Vector3 player;
 
     private const float SlashCooldown = 0.5f;
     private const float DarkBallCooldown = 2f;
@@ -70,15 +104,38 @@ public class Player1 : MonoBehaviour
     private void Awake()
     {
         spriteRenderer = GetComponent<SpriteRenderer>();
+        if (spriteRenderer == null)
+        {
+            spriteRenderer = GetComponentInChildren<SpriteRenderer>();
+        }
+        animationSourceRenderer = spriteRenderer;
+        characterAnimator = GetComponent<Animator>();
+        if (characterAnimator == null)
+        {
+            characterAnimator = GetComponentInChildren<Animator>();
+        }
         body = GetComponent<Rigidbody2D>();
         mainCamera = Camera.main;
 
         if (spriteRenderer != null)
         {
             idleSprite = spriteRenderer.sprite;
+            if (spriteRenderer.transform == transform)
+            {
+                CreateAnimatedVisual();
+            }
+
+            visualTransform = spriteRenderer.transform;
+            spriteBaseLocalPosition = visualTransform.localPosition;
+            spriteBaseLocalScale = visualTransform.localScale;
         }
         maxHealth = Mathf.Max(1f, maxHealth);
         health = Mathf.Clamp(health, 0f, maxHealth);
+        if (firePoint == null)
+        {
+            Transform point = transform.Find("FirePoint");
+            firePoint = point != null ? point : transform;
+        }
     }
 
     private void Update()
@@ -110,6 +167,11 @@ public class Player1 : MonoBehaviour
             isShielding = false;
         }
 
+        if (Input.GetKeyDown(jumpKey) && !isJumping && !isAttacking && !isShielding)
+        {
+            StartCoroutine(JumpAnimation());
+        }
+
         UpdateRunAnimation();
 
         if ((Input.GetKeyDown(KeyCode.K) || Input.GetMouseButtonDown(0)) &&
@@ -138,6 +200,23 @@ public class Player1 : MonoBehaviour
             }
         }
 
+        if (Input.GetKey(keyBind) && !isFiring && !isDead && Time.time >= nextFireTime)
+        {
+            if (bulletPrefab == null)
+            {
+                Debug.LogError("Player1 requires a bullet prefab to fire.", this);
+                return;
+            }
+
+            if (bulletPrefab.GetComponent<Rigidbody2D>() == null)
+            {
+                Debug.LogError("Bullet prefab requires a Rigidbody2D.", bulletPrefab);
+                return;
+            }
+
+            StartCoroutine(FireRoutine());
+        }
+
     }
 
     private void FixedUpdate()
@@ -160,6 +239,15 @@ public class Player1 : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (animatorDrivesSprite &&
+            animationSourceRenderer != null &&
+            spriteRenderer != animationSourceRenderer)
+        {
+            spriteRenderer.sprite = animationSourceRenderer.sprite;
+        }
+
+        UpdateJumpVisual();
+
         if (mainCamera == null)
         {
             mainCamera = Camera.main;
@@ -211,6 +299,7 @@ public class Player1 : MonoBehaviour
         isSlashing = false;
         isCharging = false;
         isShielding = false;
+        isJumping = false;
 
         if (body != null)
         {
@@ -231,22 +320,19 @@ public class Player1 : MonoBehaviour
 
     }
 
+    public void ShowMonsterContactError()
+    {
+        showMonsterContactError = true;
+    }
+
     private void OnGUI()
     {
         if (isDead)
         {
-            GUI.color = new Color(0f, 0f, 0f, 0.75f);
-            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-
-            GUIStyle gameOverStyle = new GUIStyle(GUI.skin.label)
+            if (showMonsterContactError)
             {
-                alignment = TextAnchor.MiddleCenter,
-                fontSize = 48,
-                fontStyle = FontStyle.Bold,
-                normal = { textColor = Color.red }
-            };
-            GUI.Label(new Rect(0f, 0f, Screen.width, Screen.height), "GAME OVER", gameOverStyle);
+                DrawDeathErrorEffect();
+            }
             return;
         }
 
@@ -283,9 +369,136 @@ public class Player1 : MonoBehaviour
         GUI.color = previousColor;
     }
 
+    private void DrawDeathErrorEffect()
+    {
+        Color previousColor = GUI.color;
+        float time = Time.unscaledTime;
+        Rect screenRect = new Rect(0f, 0f, Screen.width, Screen.height);
+        float flicker = Mathf.PerlinNoise(time * 16f, 2.7f);
+
+        GUI.color = new Color(0.005f, 0.002f, 0.006f, 0.94f);
+        GUI.DrawTexture(screenRect, Texture2D.whiteTexture);
+
+        GUI.color = new Color(0.22f, 0.005f, 0.018f, Mathf.Lerp(0.03f, 0.22f, flicker));
+        GUI.DrawTexture(screenRect, Texture2D.whiteTexture);
+
+        for (int i = 0; i < 16; i++)
+        {
+            float bandNoise = Mathf.PerlinNoise(i * 0.37f, time * 24f);
+            if (bandNoise < 0.58f)
+            {
+                continue;
+            }
+
+            float y = Mathf.Repeat(
+                i * (Screen.height / 16f) + Mathf.Sin(time * 38f + i * 2.1f) * 22f,
+                Mathf.Max(1f, Screen.height));
+            float x = Mathf.Sin(time * 31f + i * 4.7f) * Screen.width * 0.025f;
+            float width = Screen.width * Mathf.Lerp(0.2f, 1f, bandNoise);
+            float height = Mathf.Lerp(2f, 10f, bandNoise);
+
+            GUI.color = new Color(0.9f, 0.015f, 0.04f, Mathf.Lerp(0.12f, 0.55f, bandNoise));
+            GUI.DrawTexture(new Rect(x, y, width, height), Texture2D.whiteTexture);
+        }
+
+        GUI.color = previousColor;
+    }
+
+    private void OnDisable()
+    {
+        isFiring = false;
+    }
+
+    private IEnumerator FireRoutine()
+    {
+        isFiring = true;
+
+        int turns = Mathf.Max(1, turnPerFire);
+        for (int turn = 0; turn < turns; turn++)
+        {
+            Fire(GetMouseDirection());
+
+            if (turn < turns - 1)
+            {
+                yield return new WaitForSeconds(timeBetweenTurns);
+            }
+        }
+
+        isFiring = false;
+        nextFireTime = Time.time + fireCooldown;
+    }
+
+    private Vector2 GetMouseDirection()
+    {
+        if (mainCamera == null)
+        {
+            mainCamera = Camera.main;
+        }
+
+        Vector3 muzzlePosition = firePoint != null ? firePoint.position : transform.position;
+        Vector3 mouseWorldPosition = mainCamera != null
+            ? mainCamera.ScreenToWorldPoint(Input.mousePosition)
+            : muzzlePosition;
+        mouseWorldPosition.z = 0f;
+
+        player = muzzlePosition;
+        mouse = mouseWorldPosition;
+
+        Vector2 direction = (Vector2)(mouseWorldPosition - muzzlePosition);
+        return direction.sqrMagnitude > 0.0001f ? direction.normalized : facingDirection;
+    }
+
+    private void Fire(Vector2 direction)
+    {
+        if (bulletPrefab == null || firePoint == null)
+        {
+            return;
+        }
+
+        int count = Mathf.Max(1, bulletPerFire);
+        float startAngle = -spreadAngle * (count - 1) / 2f;
+
+        for (int i = 0; i < count; i++)
+        {
+            float angle = startAngle + spreadAngle * i;
+            Vector2 bulletDirection = Quaternion.Euler(0f, 0f, angle) * direction;
+            float rotation = Mathf.Atan2(bulletDirection.y, bulletDirection.x) * Mathf.Rad2Deg + bulletAngleOffset;
+
+            GameObject bulletObject = Instantiate(
+                bulletPrefab,
+                firePoint.position,
+                Quaternion.Euler(0f, 0f, rotation));
+
+            PlayerBullet bullet = bulletObject.GetComponent<PlayerBullet>();
+            if (bullet == null)
+            {
+                bullet = bulletObject.AddComponent<PlayerBullet>();
+            }
+            bullet.damage = bulletDamage;
+
+            Collider2D bulletCollider = bulletObject.GetComponent<Collider2D>();
+            if (bulletCollider != null)
+            {
+                foreach (Collider2D playerCollider in GetComponentsInChildren<Collider2D>())
+                {
+                    Physics2D.IgnoreCollision(bulletCollider, playerCollider);
+                }
+            }
+
+            Rigidbody2D bulletBody = bulletObject.GetComponent<Rigidbody2D>();
+            if (bulletBody != null)
+            {
+                bulletBody.linearVelocity = bulletDirection * bulletSpeed;
+            }
+
+            Destroy(bulletObject, bulletLifeTime);
+        }
+    }
+
     private IEnumerator Slash()
     {
         isAttacking = true;
+        isSlashing = true;
         Vector2 attackDirection = facingDirection;
         bool appliedDamage = false;
 
@@ -334,6 +547,7 @@ public class Player1 : MonoBehaviour
         }
 
         isAttacking = false;
+        isSlashing = false;
     }
 
     private void StartCharging()
@@ -481,8 +695,34 @@ public class Player1 : MonoBehaviour
             }
 
             Vector2 toTarget = (Vector2)hit.bounds.center - (Vector2)transform.position;
-            if (toTarget.sqrMagnitude > slashRange * slashRange ||
+            if (toTarget.sqrMagnitude > 0.0001f &&
                 Vector2.Dot(attackDirection, toTarget.normalized) < 0.25f)
+            {
+                continue;
+            }
+
+            int targetId = hit.transform.root.gameObject.GetInstanceID();
+            if (damagedTargets.Add(targetId))
+            {
+                ApplyDamage(hit, damage);
+            }
+        }
+    }
+
+    private void ApplyDamageAround(float damage, float range)
+    {
+        if (damage <= 0f || range <= 0f)
+        {
+            return;
+        }
+
+        Collider2D[] hits = Physics2D.OverlapCircleAll(
+            transform.position, range, damageableLayers);
+        HashSet<int> damagedTargets = new HashSet<int>();
+
+        foreach (Collider2D hit in hits)
+        {
+            if (hit.transform.root == transform.root)
             {
                 continue;
             }
@@ -526,31 +766,233 @@ public class Player1 : MonoBehaviour
 
     private void UpdateRunAnimation()
     {
-        if (spriteRenderer == null || runFrames == null || runFrames.Length == 0)
+        if (spriteRenderer == null)
         {
             return;
         }
 
-        if (movement.sqrMagnitude == 0f || isAttacking)
+        bool isMoving = movement.sqrMagnitude > 0.0001f;
+
+        if (isCharging || (isAttacking && !isSlashing))
         {
-            runFrameIndex = 0;
-            runFrameTimer = 0f;
+            if (shootFrames != null && shootFrames.Length > 0)
+            {
+                PlaySpriteFrames(shootFrames, actionFrameDuration);
+            }
+            else if (!PlayAnimatorState("Use"))
+            {
+                SetIdleSprite();
+            }
+            return;
+        }
+
+        if (isSlashing)
+        {
+            if (slashFrames != null && slashFrames.Length > 0)
+            {
+                PlaySpriteFrames(slashFrames, actionFrameDuration);
+            }
+            else if (!PlayAnimatorState("Slash") && !PlayAnimatorState("Attack"))
+            {
+                SetIdleSprite();
+            }
+            return;
+        }
+
+        if (isShielding)
+        {
+            if (shieldFrames != null && shieldFrames.Length > 0)
+            {
+                PlaySpriteFrames(shieldFrames, actionFrameDuration);
+            }
+            else if (!PlayAnimatorState("Shield"))
+            {
+                SetIdleSprite();
+            }
+            return;
+        }
+
+        if (isJumping)
+        {
+            if (isMoving && runFrames != null && runFrames.Length > 0)
+            {
+                PlaySpriteFrames(runFrames, runFrameDuration);
+            }
+            else if (!PlayAnimatorState("Jump") &&
+                !(isMoving ? PlayMovementAnimator() : PlayAnimatorState("Idle")))
+            {
+                SetIdleSprite();
+            }
+            return;
+        }
+
+        if (isMoving)
+        {
+            if (runFrames != null && runFrames.Length > 0)
+            {
+                PlaySpriteFrames(runFrames, runFrameDuration);
+            }
+            else if (!PlayMovementAnimator())
+            {
+                SetIdleSprite();
+            }
+            return;
+        }
+
+        if (idleFrames != null && idleFrames.Length > 0)
+        {
+            PlaySpriteFrames(idleFrames, actionFrameDuration);
+        }
+        else if (!PlayAnimatorState("Idle"))
+        {
+            SetIdleSprite();
+        }
+    }
+
+    private bool PlayMovementAnimator()
+    {
+        return PlayAnimatorState("Move") ||
+            PlayAnimatorState("Run") ||
+            PlayAnimatorState("Walk");
+    }
+
+    private bool PlayAnimatorState(string stateName)
+    {
+        if (characterAnimator == null || characterAnimator.runtimeAnimatorController == null)
+        {
+            animatorDrivesSprite = false;
+            return false;
+        }
+
+        int stateHash = Animator.StringToHash("Base Layer." + stateName);
+        if (!characterAnimator.HasState(0, stateHash))
+        {
+            stateHash = Animator.StringToHash(stateName);
+            if (!characterAnimator.HasState(0, stateHash))
+            {
+                string prefixedStateName = "Hero_" + stateName;
+                stateHash = Animator.StringToHash("Base Layer." + prefixedStateName);
+                if (!characterAnimator.HasState(0, stateHash))
+                {
+                    stateHash = Animator.StringToHash(prefixedStateName);
+                    if (!characterAnimator.HasState(0, stateHash))
+                    {
+                        animatorDrivesSprite = false;
+                        return false;
+                    }
+                }
+            }
+        }
+
+        AnimatorStateInfo currentState = characterAnimator.GetCurrentAnimatorStateInfo(0);
+        bool isMovementState = stateName == "Move" || stateName == "Run" || stateName == "Walk";
+        bool shouldRestart = animatorStateHash != stateHash ||
+            (isMovementState && !currentState.loop && currentState.normalizedTime >= 1f);
+        if (shouldRestart)
+        {
+            characterAnimator.Play(stateHash, 0, 0f);
+            animatorStateHash = stateHash;
+        }
+
+        animatorDrivesSprite = animationSourceRenderer != null &&
+            spriteRenderer != animationSourceRenderer;
+        return true;
+    }
+
+    private void PlaySpriteFrames(Sprite[] frames, float frameDuration)
+    {
+        animatorDrivesSprite = false;
+        if (activeFrameSequence != frames)
+        {
+            activeFrameSequence = frames;
+            animationFrameIndex = 0;
+            animationFrameTimer = 0f;
+        }
+
+        if (frameDuration > 0f)
+        {
+            animationFrameTimer += Time.deltaTime;
+            while (animationFrameTimer >= frameDuration)
+            {
+                animationFrameTimer -= frameDuration;
+                animationFrameIndex = (animationFrameIndex + 1) % frames.Length;
+            }
+        }
+
+        spriteRenderer.sprite = frames[animationFrameIndex];
+    }
+
+    private void SetIdleSprite()
+    {
+        animatorDrivesSprite = false;
+        activeFrameSequence = null;
+        if (idleSprite != null)
+        {
             spriteRenderer.sprite = idleSprite;
+        }
+    }
+
+    private void CreateAnimatedVisual()
+    {
+        GameObject visualObject = new GameObject("Animated Visual");
+        visualObject.transform.SetParent(transform, false);
+
+        SpriteRenderer animatedRenderer = visualObject.AddComponent<SpriteRenderer>();
+        animatedRenderer.sprite = animationSourceRenderer.sprite;
+        animatedRenderer.color = animationSourceRenderer.color;
+        animatedRenderer.sharedMaterial = animationSourceRenderer.sharedMaterial;
+        animatedRenderer.sortingLayerID = animationSourceRenderer.sortingLayerID;
+        animatedRenderer.sortingOrder = animationSourceRenderer.sortingOrder;
+        animatedRenderer.flipX = animationSourceRenderer.flipX;
+        animatedRenderer.flipY = animationSourceRenderer.flipY;
+        animatedRenderer.drawMode = animationSourceRenderer.drawMode;
+        animatedRenderer.size = animationSourceRenderer.size;
+        animatedRenderer.maskInteraction = animationSourceRenderer.maskInteraction;
+        animatedRenderer.spriteSortPoint = animationSourceRenderer.spriteSortPoint;
+
+        animationSourceRenderer.enabled = false;
+        spriteRenderer = animatedRenderer;
+    }
+
+    private IEnumerator JumpAnimation()
+    {
+        isJumping = true;
+        jumpElapsed = 0f;
+
+        while (!isDead && jumpElapsed < jumpAnimationDuration)
+        {
+            jumpElapsed += Time.deltaTime;
+            yield return null;
+        }
+
+        isJumping = false;
+        jumpElapsed = 0f;
+    }
+
+    private void UpdateJumpVisual()
+    {
+        if (visualTransform == null)
+        {
             return;
         }
 
-        runFrameTimer += Time.deltaTime;
-        if (runFrameDuration > 0f && runFrameTimer >= runFrameDuration)
-        {
-            runFrameTimer %= runFrameDuration;
-            runFrameIndex = (runFrameIndex + 1) % runFrames.Length;
-        }
+        float progress = isJumping
+            ? Mathf.Clamp01(jumpElapsed / Mathf.Max(0.01f, jumpAnimationDuration))
+            : 0f;
+        float hop = Mathf.Sin(progress * Mathf.PI);
+        float stretch = hop * jumpStretchAmount;
 
-        spriteRenderer.sprite = runFrames[runFrameIndex];
+        visualTransform.localPosition = spriteBaseLocalPosition + Vector3.up * (hop * jumpHeight);
+        visualTransform.localScale = new Vector3(
+            spriteBaseLocalScale.x * (1f - stretch * 0.35f),
+            spriteBaseLocalScale.y * (1f + stretch),
+            spriteBaseLocalScale.z);
     }
 
     private void PlayShieldImpact()
     {
+        ApplyDamageAround(shieldImpactDamage, shieldImpactRange);
+
         if (shieldImpactPrefab == null)
         {
             Debug.LogError("Player1 requires the Multiple Impact prefab for the shield effect.", this);

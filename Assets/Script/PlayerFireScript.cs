@@ -35,11 +35,29 @@ public class PlayerFireScript : MonoBehaviour
     void Start()
     {
         if (firePoint == null) firePoint = transform;
+        LoadFromPlayerData();
+    }
+
+    // Lấy thông số bắn từ PlayerData (sửa thông số ở PlayerData.fire)
+    public void LoadFromPlayerData()
+    {
+        FireStats f = PlayerData.fire;
+        bulletDamage = f.bulletDamage;
+        bulletSpeed = f.bulletSpeed;
+        fireCooldown = f.fireCooldown;
+        bulletLifeTime = f.bulletLifeTime;
+        bulletPerFire = f.bulletPerFire;
+        spreadAngle = f.spreadAngle;
+        turnPerFire = f.turnPerFire;
+        timeBetweenTurns = f.timeBetweenTurns;
     }
 
     // Update is called once per frame
     void Update()
     {
+        // Đang mở UI chọn/nâng cấp skill thì không bắn
+        if (LevelManager.IsUIOpen) return;
+        if (bulletPrefab == null) return;
 
         // Giữ phím để bắn liên tục, nhưng phải chờ hết hồi chiêu và bắn xong loạt trước
         if (Input.GetKey(keyBind) && !isFiring && Time.time >= nextFireTime)

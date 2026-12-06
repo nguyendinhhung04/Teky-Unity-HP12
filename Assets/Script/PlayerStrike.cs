@@ -1,22 +1,16 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Gom tầm đánh + sát thương vào 1 thuộc tính duy nhất
-[System.Serializable]
-public class StrikeStats
-{
-    public float range = 1f;      // Tầm đánh (bán kính vùng chém)
-    public float damage = 10f;    // Sát thương mỗi lần chém
-    public float strikeCooldown = 0.5f; // Thời gian chờ giữa 2 lần chém (giây)
-}
+// Class StrikeStats đã chuyển sang PlayerData.cs.
+// Thông số chém lấy từ PlayerData.strike (sửa thông số ở PlayerData).
 
 public class PlayerStrike : MonoBehaviour
 {
     [Header("Phím chém")]
     public KeyCode keyBind = KeyCode.Mouse0;
 
-    [Header("Chỉ số chém (tầm đánh + sát thương + hồi chiêu)")]
-    public StrikeStats stats = new StrikeStats();
+    [Header("Chỉ số chém (tự lấy từ PlayerData.strike, chỉ để xem)")]
+    public StrikeStats stats;
 
     [Header("Vùng chém")]
     public Transform attackPoint;      // Kéo 1 GameObject con (đặt trước mặt Player) vào đây
@@ -34,12 +28,18 @@ public class PlayerStrike : MonoBehaviour
 
     void Start()
     {
+        // Lấy thông số từ PlayerData (dùng chung object nên nâng cấp ở PlayerData là áp dụng luôn)
+        stats = PlayerData.strike;
+
         if (animator == null) animator = GetComponent<Animator>();
         if (attackPoint == null) attackPoint = transform;
     }
 
     void Update()
     {
+        // Đang mở UI chọn/nâng cấp skill thì không chém
+        if (LevelManager.IsUIOpen) return;
+
         if (Input.GetKeyDown(keyBind) && Time.time >= nextAttackTime)
         {
             Strike();

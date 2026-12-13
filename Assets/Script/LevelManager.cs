@@ -19,6 +19,7 @@ public class LevelManager : MonoBehaviour
 
     [Header("Skill Bắn")]
     public GameObject bulletPrefab;           // Prefab đạn (phải có Rigidbody2D + Collider2D)
+    public Camera aimCamera;                  // Camera dùng để ngắm, kéo thả trong Inspector
     public KeyCode fireKey = KeyCode.Mouse1;  // Phím bắn
     public float bulletAngleOffset = 0f;
 
@@ -111,6 +112,7 @@ public class LevelManager : MonoBehaviour
                 fire.bulletAngleOffset = bulletAngleOffset;
             }
             if (fire.bulletPrefab == null) fire.bulletPrefab = bulletPrefab;
+            fire.aimCamera = aimCamera;
             if (fire.bulletPrefab == null) Debug.Log("LevelManager: chưa kéo bulletPrefab vào nên skill Bắn chưa dùng được");
             fire.LoadFromPlayerData();
             fire.enabled = true;

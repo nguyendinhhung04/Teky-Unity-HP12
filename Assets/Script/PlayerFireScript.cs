@@ -8,6 +8,7 @@ public class PlayerFireScript : MonoBehaviour
     public GameObject bulletPrefab;
 
     public Transform firePoint; // Vị trí bắn ra (kéo 1 GameObject con của Player vào, để trống = vị trí Player)
+    public Camera aimCamera; // Camera dùng để chuyển vị trí chuột sang tọa độ thế giới
 
     public KeyCode keyBind;
 
@@ -28,6 +29,7 @@ public class PlayerFireScript : MonoBehaviour
 
     private float nextFireTime = 0f;
     private bool isFiring = false;      // Đang bắn loạt
+    private bool loggedMissingCamera = false;
 
     public Vector3 mouse;
     public Vector3 player;
@@ -81,7 +83,14 @@ public class PlayerFireScript : MonoBehaviour
         for (int t = 0; t < turns; t++)
         {
             // Mỗi loạt ngắm lại vị trí chuột hiện tại
-            Fire(GetMouseDirection());
+            Vector2 direction;
+            if (!TryGetMouseDirection(out direction))
+            {
+                isFiring = false;
+                yield break;
+            }
+
+            Fire(direction);
 
             // Chờ giữa các loạt (loạt cuối thì không cần chờ)
             if (t < turns - 1) yield return new WaitForSeconds(timeBetweenTurns);
@@ -91,16 +100,32 @@ public class PlayerFireScript : MonoBehaviour
         nextFireTime = Time.time + fireCooldown; // Hồi chiêu tính từ lúc bắn xong loạt cuối
     }
 
-    Vector2 GetMouseDirection()
+    bool TryGetMouseDirection(out Vector2 direction)
     {
+        if (aimCamera == null)
+        {
+            if (!loggedMissingCamera)
+            {
+                Debug.LogError("Assign a camera to the Aim Camera field on PlayerFireScript.", this);
+                loggedMissingCamera = true;
+            }
+
+            direction = Vector2.zero;
+            return false;
+        }
+
+        loggedMissingCamera = false;
+
         // Đổi vị trí chuột sang tọa độ thế giới
-        Vector3 mouseWorldPos = Camera.main.ScreenToWorldPoint(Input.mousePosition);
+        Vector3 mouseWorldPos = aimCamera.ScreenToWorldPoint(Input.mousePosition);
         mouseWorldPos.z = 0f; // Game 2D nên đặt z = 0
 
-        player = firePoint.position;
+        Transform point = firePoint != null ? firePoint : transform;
+        player = point.position;
         mouse = mouseWorldPos;
 
-        return (mouseWorldPos - firePoint.position).normalized;
+        direction = (mouseWorldPos - point.position).normalized;
+        return true;
     }
 
     // Nếu Player bị tắt giữa lúc bắn thì cho phép bắn lại

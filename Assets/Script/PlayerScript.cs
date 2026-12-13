@@ -7,7 +7,37 @@ public class PlayerScript : MonoBehaviour
 
     public float speed;
 
+    [Header("Animation")]
+    public Sprite[] idleAnimationFrames;
+    public Sprite[] runAnimationFrames;
+    public Sprite[] shootAnimationFrames;
+    public float idleFrameDuration = 0.18f;
+    public float moveFrameDuration = 0.08f;
+    public float shootFrameDuration = 0.08f;
+
     private bool isDead = false;
+    private bool isShooting = false;
+    private SpriteRenderer spriteRenderer;
+    private AnimationState currentAnimation;
+    private bool hasAnimationState;
+    private float animationTimer;
+    private int animationFrameIndex;
+
+    private enum AnimationState
+    {
+        Idle,
+        Run,
+        Shoot
+    }
+
+    private void Awake()
+    {
+        spriteRenderer = GetComponent<SpriteRenderer>();
+        if (spriteRenderer == null)
+        {
+            spriteRenderer = GetComponentInChildren<SpriteRenderer>();
+        }
+    }
 
     private void Update()
     {
@@ -22,9 +52,79 @@ public class PlayerScript : MonoBehaviour
         float moveX = Input.GetAxis("Horizontal");
         float moveY = Input.GetAxis("Vertical");
 
+        if (spriteRenderer != null)
+        {
+            if (moveX > 0f) spriteRenderer.flipX = false;
+            else if (moveX < 0f) spriteRenderer.flipX = true;
+        }
+
+        UpdateAnimation(moveX, moveY);
+
         Vector3 moveDirection = new Vector3(moveX, moveY, 0) * speed * Time.deltaTime;
 
         transform.Translate(moveDirection);
+    }
+
+    public void SetShooting(bool shooting)
+    {
+        isShooting = shooting;
+    }
+
+    public void SetFacingDirection(float horizontalDirection)
+    {
+        if (spriteRenderer == null || Mathf.Abs(horizontalDirection) < 0.01f) return;
+        spriteRenderer.flipX = horizontalDirection < 0f;
+    }
+
+    private void UpdateAnimation(float moveX, float moveY)
+    {
+        if (spriteRenderer == null) return;
+
+        Sprite[] frames;
+        float frameDuration;
+        AnimationState nextAnimation;
+
+        if (isShooting && shootAnimationFrames != null && shootAnimationFrames.Length > 0)
+        {
+            frames = shootAnimationFrames;
+            frameDuration = shootFrameDuration;
+            nextAnimation = AnimationState.Shoot;
+        }
+        else if ((Mathf.Abs(moveX) > 0.01f || Mathf.Abs(moveY) > 0.01f)
+            && runAnimationFrames != null && runAnimationFrames.Length > 0)
+        {
+            frames = runAnimationFrames;
+            frameDuration = moveFrameDuration;
+            nextAnimation = AnimationState.Run;
+        }
+        else if (idleAnimationFrames != null && idleAnimationFrames.Length > 0)
+        {
+            frames = idleAnimationFrames;
+            frameDuration = idleFrameDuration;
+            nextAnimation = AnimationState.Idle;
+        }
+        else
+        {
+            return;
+        }
+
+        if (!hasAnimationState || currentAnimation != nextAnimation)
+        {
+            currentAnimation = nextAnimation;
+            hasAnimationState = true;
+            animationFrameIndex = 0;
+            animationTimer = 0f;
+        }
+
+        frameDuration = Mathf.Max(0.01f, frameDuration);
+        animationTimer += Time.deltaTime;
+        while (animationTimer >= frameDuration)
+        {
+            animationTimer -= frameDuration;
+            animationFrameIndex = (animationFrameIndex + 1) % frames.Length;
+        }
+
+        spriteRenderer.sprite = frames[animationFrameIndex];
     }
 
     void Die()

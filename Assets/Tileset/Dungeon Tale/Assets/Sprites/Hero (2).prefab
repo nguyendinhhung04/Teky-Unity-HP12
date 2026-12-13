@@ -28,7 +28,7 @@ Transform:
   m_GameObject: {fileID: 7230041282920879223}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 5.35, y: 0.6523452, z: -10}
+  m_LocalPosition: {x: 0.27, y: 0.6523452, z: -10}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -69,7 +69,7 @@ Camera:
   far clip plane: 250
   field of view: 60
   orthographic: 1
-  orthographic size: 7.934327
+  orthographic size: 3.92
   m_Depth: 0
   m_CullingMask:
     serializedVersion: 2
@@ -316,6 +316,10 @@ MonoBehaviour:
   shootFrames: []
   shieldFrames: []
   actionFrameDuration: 0.08
+  jumpKey: 32
+  jumpAnimationDuration: 0.42
+  jumpHeight: 0.3
+  jumpStretchAmount: 0.12
   health: 100
   maxHealth: 100
   slashDamage: 25
@@ -347,6 +351,8 @@ MonoBehaviour:
   shieldImpactPrefab: {fileID: 2183146480622160771, guid: 131ad0e894ecda14eac32155d82d6c3d, type: 3}
   shieldImpactDamage: 25
   shieldImpactRange: 1.5
+  mouse: {x: 0, y: 0, z: 0}
+  player: {x: 0, y: 0, z: 0}
 --- !u!4 &960222850906078247 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 7878350319992209165, guid: 61ed7a01b532c17489ff08570db6ce7f, type: 3}

@@ -74,6 +74,8 @@ public class Player1 : MonoBehaviour
     private bool isJumping;
     private float jumpElapsed;
     private bool isShielding;
+    private bool isGroundPunching;
+    private float groundPunchElapsed;
     private bool isAttacking;
     private bool isSlashing;
     private float slashElapsed;
@@ -84,6 +86,7 @@ public class Player1 : MonoBehaviour
     private GameObject shieldEffect;
     private Vector3 spriteBaseLocalPosition;
     private Vector3 spriteBaseLocalScale;
+    private Quaternion spriteBaseLocalRotation;
     private float chargingElapsed;
     private Camera mainCamera;
     private float nextSlashTime;
@@ -128,6 +131,7 @@ public class Player1 : MonoBehaviour
             visualTransform = spriteRenderer.transform;
             spriteBaseLocalPosition = visualTransform.localPosition;
             spriteBaseLocalScale = visualTransform.localScale;
+            spriteBaseLocalRotation = visualTransform.localRotation;
         }
         maxHealth = Mathf.Max(1f, maxHealth);
         health = Mathf.Clamp(health, 0f, maxHealth);
@@ -156,11 +160,12 @@ public class Player1 : MonoBehaviour
             SetFacingDirection(movement);
         }
 
-        if (Input.GetKeyDown(KeyCode.J) && Time.time >= nextShieldTime)
+        if (Input.GetKeyDown(KeyCode.J) &&
+            !isAttacking && !isJumping && Time.time >= nextShieldTime)
         {
             isShielding = true;
             nextShieldTime = Time.time + ShieldCooldown;
-            PlayShieldImpact();
+            StartCoroutine(GroundPunch());
         }
         else if (Input.GetKeyUp(KeyCode.J))
         {
@@ -297,6 +302,7 @@ public class Player1 : MonoBehaviour
         movement = Vector2.zero;
         isAttacking = false;
         isSlashing = false;
+        isGroundPunching = false;
         isCharging = false;
         isShielding = false;
         isJumping = false;
@@ -507,9 +513,10 @@ public class Player1 : MonoBehaviour
         {
             Vector3 effectPosition = transform.position +
                 (Vector3)(attackDirection * 0.72f) +
-                Vector3.up * 0.05f;
+                Vector3.up * 0.3f;
+            float facingSign = facingDirection.x < 0f ? -1f : 1f;
             Quaternion effectRotation = Quaternion.Euler(
-                0f, 0f, Mathf.Atan2(attackDirection.y, attackDirection.x) * Mathf.Rad2Deg);
+                0f, 0f, -42f * facingSign);
             slashEffect = Instantiate(slashFirePrefab, effectPosition, effectRotation);
             slashEffect.transform.localScale = Vector3.one * 0.65f;
 
@@ -520,14 +527,14 @@ public class Player1 : MonoBehaviour
             }
         }
 
-        const float duration = 0.28f;
         float elapsed = 0f;
-        while (elapsed < duration)
+        while (elapsed < slashDuration)
         {
             elapsed += Time.deltaTime;
-            float progress = Mathf.Clamp01(elapsed / duration);
+            slashElapsed = elapsed;
+            float progress = Mathf.Clamp01(elapsed / slashDuration);
 
-            if (!appliedDamage && progress >= 0.3f)
+            if (!appliedDamage && progress >= 0.58f)
             {
                 ApplyDamageInFront(slashDamage, attackDirection);
                 appliedDamage = true;
@@ -536,7 +543,7 @@ public class Player1 : MonoBehaviour
             if (slashEffect != null)
             {
                 slashEffect.transform.position = transform.position +
-                    (Vector3)(attackDirection * 0.72f) + Vector3.up * 0.05f;
+                    (Vector3)(attackDirection * 0.72f) + Vector3.up * 0.3f;
             }
             yield return null;
         }
@@ -548,6 +555,34 @@ public class Player1 : MonoBehaviour
 
         isAttacking = false;
         isSlashing = false;
+        slashElapsed = 0f;
+    }
+
+    private IEnumerator GroundPunch()
+    {
+        isAttacking = true;
+        isGroundPunching = true;
+        groundPunchElapsed = 0f;
+
+        const float duration = 0.42f;
+        const float impactTime = 0.55f;
+        bool appliedDamage = false;
+
+        while (!isDead && groundPunchElapsed < duration)
+        {
+            groundPunchElapsed += Time.deltaTime;
+            if (!appliedDamage && groundPunchElapsed >= duration * impactTime)
+            {
+                PlayShieldImpact();
+                appliedDamage = true;
+            }
+
+            yield return null;
+        }
+
+        isGroundPunching = false;
+        groundPunchElapsed = 0f;
+        isAttacking = false;
     }
 
     private void StartCharging()
@@ -773,7 +808,7 @@ public class Player1 : MonoBehaviour
 
         bool isMoving = movement.sqrMagnitude > 0.0001f;
 
-        if (isCharging || (isAttacking && !isSlashing))
+        if (isCharging || (isAttacking && !isSlashing && !isGroundPunching))
         {
             if (shootFrames != null && shootFrames.Length > 0)
             {
@@ -792,7 +827,23 @@ public class Player1 : MonoBehaviour
             {
                 PlaySpriteFrames(slashFrames, actionFrameDuration);
             }
-            else if (!PlayAnimatorState("Slash") && !PlayAnimatorState("Attack"))
+            else if (!PlayAnimatorState("OverheadSlash") &&
+                !PlayAnimatorState("SlashDown") &&
+                !PlayAnimatorState("Slash") &&
+                !PlayAnimatorState("Attack") &&
+                !PlayAnimatorState("Use"))
+            {
+                SetIdleSprite();
+            }
+            return;
+        }
+
+        if (isGroundPunching)
+        {
+            if (!PlayAnimatorState("PunchDown") &&
+                !PlayAnimatorState("GroundPunch") &&
+                !PlayAnimatorState("Punch") &&
+                !PlayAnimatorState("Use"))
             {
                 SetIdleSprite();
             }
@@ -981,12 +1032,45 @@ public class Player1 : MonoBehaviour
             : 0f;
         float hop = Mathf.Sin(progress * Mathf.PI);
         float stretch = hop * jumpStretchAmount;
+        float actionDip = 0f;
+        float actionSquash = 0f;
+        float actionRotation = 0f;
 
-        visualTransform.localPosition = spriteBaseLocalPosition + Vector3.up * (hop * jumpHeight);
+        if (isGroundPunching)
+        {
+            float punchProgress = Mathf.Clamp01(groundPunchElapsed / 0.42f);
+            float punchImpact = Mathf.Sin(punchProgress * Mathf.PI);
+            float facingSign = facingDirection.x < 0f ? -1f : 1f;
+            actionDip = punchImpact * 0.12f;
+            actionSquash = punchImpact * 0.1f;
+            actionRotation = -facingSign * punchImpact * 16f;
+        }
+        else if (isSlashing)
+        {
+            float slashProgress = Mathf.Clamp01(slashElapsed / Mathf.Max(0.01f, slashDuration));
+            float facingSign = facingDirection.x < 0f ? -1f : 1f;
+            if (slashProgress < 0.72f)
+            {
+                actionRotation = Mathf.Lerp(
+                    38f, -42f, Mathf.SmoothStep(0f, 1f, slashProgress / 0.72f));
+            }
+            else
+            {
+                actionRotation = Mathf.Lerp(-42f, 0f, (slashProgress - 0.72f) / 0.28f);
+            }
+
+            actionRotation *= facingSign;
+            actionSquash = Mathf.Sin(slashProgress * Mathf.PI) * 0.05f;
+        }
+
+        visualTransform.localPosition = spriteBaseLocalPosition +
+            Vector3.up * (hop * jumpHeight - actionDip);
         visualTransform.localScale = new Vector3(
-            spriteBaseLocalScale.x * (1f - stretch * 0.35f),
-            spriteBaseLocalScale.y * (1f + stretch),
+            spriteBaseLocalScale.x * (1f - stretch * 0.35f + actionSquash * 0.35f),
+            spriteBaseLocalScale.y * (1f + stretch - actionSquash),
             spriteBaseLocalScale.z);
+        visualTransform.localRotation =
+            spriteBaseLocalRotation * Quaternion.Euler(0f, 0f, actionRotation);
     }
 
     private void PlayShieldImpact()

@@ -8,6 +8,7 @@ public class PlayerFireScript : MonoBehaviour
     public GameObject bulletPrefab;
 
     public Transform firePoint; // Vị trí bắn ra (kéo 1 GameObject con của Player vào, để trống = vị trí Player)
+    public Camera aimCamera; // Camera dùng để chuyển vị trí chuột sang tọa độ thế giới
 
     public KeyCode keyBind;
 
@@ -101,15 +102,14 @@ public class PlayerFireScript : MonoBehaviour
 
     bool TryGetMouseDirection(out Vector2 direction)
     {
-        Camera mainCamera = Camera.main;
-        if (mainCamera == null)
+        if (aimCamera == null)
         {
             if (!loggedMissingCamera)
             {
-                Debug.LogError("PlayerFireScript requires an enabled Camera tagged MainCamera.", this);
+                Debug.LogError("Assign a camera to the Aim Camera field on PlayerFireScript.", this);
                 loggedMissingCamera = true;
             }
- 
+
             direction = Vector2.zero;
             return false;
         }
@@ -117,7 +117,7 @@ public class PlayerFireScript : MonoBehaviour
         loggedMissingCamera = false;
 
         // Đổi vị trí chuột sang tọa độ thế giới
-        Vector3 mouseWorldPos = mainCamera.ScreenToWorldPoint(Input.mousePosition);
+        Vector3 mouseWorldPos = aimCamera.ScreenToWorldPoint(Input.mousePosition);
         mouseWorldPos.z = 0f; // Game 2D nên đặt z = 0
 
         Transform point = firePoint != null ? firePoint : transform;

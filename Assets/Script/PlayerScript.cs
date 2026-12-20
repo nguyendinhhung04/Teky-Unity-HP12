@@ -16,6 +16,7 @@ public class PlayerScript : MonoBehaviour
     public float shootFrameDuration = 0.08f;
 
     private bool isDead = false;
+    private bool hasWon = false; 
     private bool isShooting = false;
     private SpriteRenderer spriteRenderer;
     private AnimationState currentAnimation;
@@ -41,6 +42,8 @@ public class PlayerScript : MonoBehaviour
 
     private void Update()
     {
+        if (hasWon) return;
+
         // Hết máu -> thua -> chơi lại level hiện tại (giữ nguyên level và skill)
         if (!isDead && health <= 0)
         {
@@ -63,6 +66,31 @@ public class PlayerScript : MonoBehaviour
         Vector3 moveDirection = new Vector3(moveX, moveY, 0) * speed * Time.deltaTime;
 
         transform.Translate(moveDirection);
+    }
+
+    private void OnTriggerEnter2D(Collider2D other)
+    {
+        TryWin(other.gameObject);
+    }
+
+    private void OnCollisionEnter2D(Collision2D collision)
+    {
+        TryWin(collision.gameObject);
+    }
+
+    private void TryWin(GameObject touchedObject)
+    {
+        if (hasWon || touchedObject.name != "Env_Spot") return;
+
+        hasWon = true;
+        if (LevelManager.Instance == null)
+        {
+            Debug.LogError("PlayerScript: không tìm thấy LevelManager để hiển thị thắng cuộc");
+            Time.timeScale = 0f;
+            return;
+        }
+
+        LevelManager.Instance.ShowWinScreen();
     }
 
     public void SetShooting(bool shooting)

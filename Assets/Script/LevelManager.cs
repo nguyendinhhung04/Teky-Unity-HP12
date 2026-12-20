@@ -44,6 +44,7 @@ public class LevelManager : MonoBehaviour
     }
 
     private bool isUpgrading = false; // Đã chạm vật nâng cấp (tránh mở UI 2 lần)
+    private bool hasWon = false;
 
     void Awake()
     {
@@ -189,6 +190,22 @@ public class LevelManager : MonoBehaviour
         IsUIOpen = false;
         Time.timeScale = 1f;
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+    }
+
+    public void ShowWinScreen()
+    {
+        if (hasWon) return;
+
+        hasWon = true;
+        IsUIOpen = true;
+        Time.timeScale = 0f;
+        panel.SetActive(true);
+        titleText.text = "YOU WIN";
+
+        foreach (Button button in optionButtons)
+        {
+            if (button != null) button.gameObject.SetActive(false);
+        }
     }
 
     // ================== UI ==================

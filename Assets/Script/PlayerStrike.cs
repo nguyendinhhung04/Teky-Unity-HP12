@@ -14,7 +14,7 @@ public class PlayerStrike : MonoBehaviour
     public StrikeStats stats;
 
     [Header("Vùng chém")]
-    public Transform attackPoint;      // Kéo 1 GameObject con (đặt trước mặt Player) vào đây
+    public Transform attackPoint;      // Để trống = tự tìm GameObject con tên "AttackPoint"
     public LayerMask enemyLayer;       // Chọn Layer của quái (để trống = chém mọi thứ)
 
     [Header("Animation (kéo Animator vào)")]
@@ -38,6 +38,7 @@ public class PlayerStrike : MonoBehaviour
     private Material slashMaterial;
     private Coroutine slashRoutine;
 
+    private PlayerScript playerScript;  // Để biết nhân vật đang quay bên nào
     private float nextAttackTime = 0f;
 
     void Start()
@@ -46,7 +47,20 @@ public class PlayerStrike : MonoBehaviour
         stats = PlayerData.strike;
 
         if (animator == null) animator = GetComponent<Animator>();
-        if (attackPoint == null) attackPoint = transform;
+        if (attackPoint == null) attackPoint = FindAttackPoint();
+        playerScript = GetComponent<PlayerScript>();
+    }
+
+    // Tìm GameObject con tên "AttackPoint" (kể cả con của con). Không có thì dùng vị trí Player.
+    Transform FindAttackPoint()
+    {
+        foreach (Transform child in GetComponentsInChildren<Transform>(true))
+        {
+            if (child != transform && child.name == "AttackPoint") return child;
+        }
+
+        Debug.LogWarning("PlayerStrike: không tìm thấy GameObject con tên \"AttackPoint\", dùng vị trí Player", this);
+        return transform;
     }
 
     void Update()
@@ -61,8 +75,27 @@ public class PlayerStrike : MonoBehaviour
         }
     }
 
+    // AttackPoint có đặt lệch sang một bên Player không (đặt ngay giữa thì không cần đổi bên)
+    bool IsAttackPointOffset()
+    {
+        return playerScript != null && attackPoint != transform && attackPoint.IsChildOf(transform)
+            && Mathf.Abs(transform.InverseTransformPoint(attackPoint.position).x) > 0.01f;
+    }
+
+    // Chuyển AttackPoint sang phía trước mặt nhân vật
+    void MoveAttackPointToFront()
+    {
+        if (!IsAttackPointOffset()) return;
+
+        Vector3 local = transform.InverseTransformPoint(attackPoint.position);
+        local.x = Mathf.Abs(local.x) * (playerScript.IsFacingLeft ? -1f : 1f);
+        attackPoint.position = transform.TransformPoint(local);
+    }
+
     void Strike()
     {
+        MoveAttackPointToFront();
+
         // Chạy animation chém
         if (animator != null && !string.IsNullOrEmpty(attackTrigger))
         {
@@ -108,10 +141,18 @@ public class PlayerStrike : MonoBehaviour
     {
         if (slashGlow == null) CreateSlashLines();
 
-        // Chém về phía chuột: chuột bên trái Player thì lật đường kiếm sang trái
         float side = 1f;
-        Camera cam = Camera.main;
-        if (cam != null && cam.ScreenToWorldPoint(Input.mousePosition).x < attackPoint.position.x) side = -1f;
+        if (IsAttackPointOffset())
+        {
+            // AttackPoint ở trước mặt -> đường kiếm chém theo hướng nhân vật đang quay
+            if (playerScript.IsFacingLeft) side = -1f;
+        }
+        else
+        {
+            // AttackPoint ở giữa Player -> đường kiếm chém về phía chuột
+            Camera cam = Camera.main;
+            if (cam != null && cam.ScreenToWorldPoint(Input.mousePosition).x < attackPoint.position.x) side = -1f;
+        }
 
         if (slashRoutine != null) StopCoroutine(slashRoutine);
         slashRoutine = StartCoroutine(SlashRoutine(side));

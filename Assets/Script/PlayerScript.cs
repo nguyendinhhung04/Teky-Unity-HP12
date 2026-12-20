@@ -8,6 +8,13 @@ public class PlayerScript : MonoBehaviour
 
     public float speed;
 
+    public bool spriteFacesLeft = false; // Bật nếu hình gốc của nhân vật quay mặt sang trái
+
+    // Nhân vật đang quay sang trái? (PlayerStrike dùng để biết chém bên nào)
+    public bool IsFacingLeft { get; private set; }
+
+    private SpriteRenderer spriteRenderer;
+
     private bool isDead = false;
 
     // Thanh máu (tự tạo bằng code, không cần kéo gì trong Inspector)
@@ -17,6 +24,9 @@ public class PlayerScript : MonoBehaviour
 
     private void Start()
     {
+        spriteRenderer = GetComponentInChildren<SpriteRenderer>();
+        IsFacingLeft = spriteRenderer != null && spriteRenderer.flipX != spriteFacesLeft;
+
         maxHealth = health;
         BuildHealthBar();
         UpdateHealthBar();
@@ -38,6 +48,18 @@ public class PlayerScript : MonoBehaviour
         Vector3 moveDirection = new Vector3(moveX, moveY, 0) * speed * Time.deltaTime;
 
         transform.Translate(moveDirection);
+
+        FaceMoveDirection(moveX);
+    }
+
+    // Đi sang bên nào thì lật hình sang bên đó. Đứng yên hoặc chỉ đi lên/xuống thì giữ hướng cũ.
+    // Chỉ lật hình (flipX), không xoay transform, vì xoay transform sẽ làm Translate đi ngược hướng.
+    void FaceMoveDirection(float moveX)
+    {
+        if (moveX == 0f) return;
+
+        IsFacingLeft = moveX < 0f;
+        if (spriteRenderer != null) spriteRenderer.flipX = IsFacingLeft != spriteFacesLeft;
     }
 
     // Chạy sau mọi Update nên luôn thấy máu mới nhất (kể cả khi quái vừa trừ máu)

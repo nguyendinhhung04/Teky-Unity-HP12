@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 
 public class PlayerScript : MonoBehaviour
 {
@@ -7,43 +8,22 @@ public class PlayerScript : MonoBehaviour
 
     public float speed;
 
-    [Header("Animation")]
-    public Sprite[] idleAnimationFrames;
-    public Sprite[] runAnimationFrames;
-    public Sprite[] shootAnimationFrames;
-    public float idleFrameDuration = 0.18f;
-    public float moveFrameDuration = 0.08f;
-    public float shootFrameDuration = 0.08f;
-
     private bool isDead = false;
-    private bool hasWon = false; 
-    private bool isShooting = false;
-    private SpriteRenderer spriteRenderer;
-    private AnimationState currentAnimation;
-    private bool hasAnimationState;
-    private float animationTimer;
-    private int animationFrameIndex;
 
-    private enum AnimationState
-    {
-        Idle,
-        Run,
-        Shoot
-    }
+    // Thanh máu (tự tạo bằng code, không cần kéo gì trong Inspector)
+    private float maxHealth;            // Máu tối đa = health lúc bắt đầu màn
+    private RectTransform healthFill;   // Phần màu đỏ, co giãn theo máu
+    private Text healthText;            // Chữ "máu hiện tại / máu tối đa"
 
-    private void Awake()
+    private void Start()
     {
-        spriteRenderer = GetComponent<SpriteRenderer>();
-        if (spriteRenderer == null)
-        {
-            spriteRenderer = GetComponentInChildren<SpriteRenderer>();
-        }
+        maxHealth = health;
+        BuildHealthBar();
+        UpdateHealthBar();
     }
 
     private void Update()
     {
-        if (hasWon) return;
-
         // Hết máu -> thua -> chơi lại level hiện tại (giữ nguyên level và skill)
         if (!isDead && health <= 0)
         {
@@ -55,104 +35,78 @@ public class PlayerScript : MonoBehaviour
         float moveX = Input.GetAxis("Horizontal");
         float moveY = Input.GetAxis("Vertical");
 
-        if (spriteRenderer != null)
-        {
-            if (moveX > 0f) spriteRenderer.flipX = false;
-            else if (moveX < 0f) spriteRenderer.flipX = true;
-        }
-
-        UpdateAnimation(moveX, moveY);
-
         Vector3 moveDirection = new Vector3(moveX, moveY, 0) * speed * Time.deltaTime;
 
         transform.Translate(moveDirection);
     }
 
-    private void OnTriggerEnter2D(Collider2D other)
+    // Chạy sau mọi Update nên luôn thấy máu mới nhất (kể cả khi quái vừa trừ máu)
+    private void LateUpdate()
     {
-        TryWin(other.gameObject);
+        UpdateHealthBar();
     }
 
-    private void OnCollisionEnter2D(Collision2D collision)
+    void UpdateHealthBar()
     {
-        TryWin(collision.gameObject);
+        float current = Mathf.Max(health, 0f); // Không hiển thị máu âm
+        float percent = maxHealth > 0f ? Mathf.Clamp01(current / maxHealth) : 0f;
+
+        healthFill.anchorMax = new Vector2(percent, 1f);
+        healthText.text = Mathf.CeilToInt(current) + " / " + Mathf.CeilToInt(maxHealth);
     }
 
-    private void TryWin(GameObject touchedObject)
+    // Tạo thanh máu ở góc trên bên trái màn hình
+    void BuildHealthBar()
     {
-        if (hasWon || touchedObject.name != "Env_Spot") return;
+        // Canvas (sortingOrder thấp hơn UI chọn skill của LevelManager = 100)
+        GameObject canvasObj = new GameObject("HealthCanvas", typeof(Canvas), typeof(CanvasScaler));
+        Canvas canvas = canvasObj.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 10;
+        CanvasScaler scaler = canvasObj.GetComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920, 1080);
 
-        hasWon = true;
-        if (LevelManager.Instance == null)
-        {
-            Debug.LogError("PlayerScript: không tìm thấy LevelManager để hiển thị thắng cuộc");
-            Time.timeScale = 0f;
-            return;
-        }
+        // Nền tối
+        RectTransform background = CreateImage("Background", canvasObj.transform, new Color(0f, 0f, 0f, 0.7f));
+        background.anchorMin = background.anchorMax = background.pivot = new Vector2(0f, 1f);
+        background.anchoredPosition = new Vector2(40f, -40f);
+        background.sizeDelta = new Vector2(400f, 40f);
 
-        LevelManager.Instance.ShowWinScreen();
+        // Vùng chứa phần máu, thụt vào 4px để tạo viền
+        RectTransform fillArea = new GameObject("FillArea", typeof(RectTransform)).GetComponent<RectTransform>();
+        fillArea.SetParent(background, false);
+        StretchFull(fillArea, 4f);
+
+        // Phần máu
+        healthFill = CreateImage("Fill", fillArea, new Color(0.85f, 0.15f, 0.15f, 1f));
+        StretchFull(healthFill, 0f);
+
+        // Chữ số máu
+        GameObject textObj = new GameObject("HealthText", typeof(Text));
+        textObj.transform.SetParent(background, false);
+        healthText = textObj.GetComponent<Text>();
+        healthText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        healthText.fontSize = 24;
+        healthText.alignment = TextAnchor.MiddleCenter;
+        healthText.color = Color.white;
+        StretchFull(healthText.rectTransform, 0f);
     }
 
-    public void SetShooting(bool shooting)
+    RectTransform CreateImage(string objName, Transform parent, Color color)
     {
-        isShooting = shooting;
+        GameObject obj = new GameObject(objName, typeof(Image));
+        obj.transform.SetParent(parent, false);
+        obj.GetComponent<Image>().color = color;
+        return obj.GetComponent<RectTransform>();
     }
 
-    public void SetFacingDirection(float horizontalDirection)
+    void StretchFull(RectTransform r, float padding)
     {
-        if (spriteRenderer == null || Mathf.Abs(horizontalDirection) < 0.01f) return;
-        spriteRenderer.flipX = horizontalDirection < 0f;
-    }
-
-    private void UpdateAnimation(float moveX, float moveY)
-    {
-        if (spriteRenderer == null) return;
-
-        Sprite[] frames;
-        float frameDuration;
-        AnimationState nextAnimation;
-
-        if (isShooting && shootAnimationFrames != null && shootAnimationFrames.Length > 0)
-        {
-            frames = shootAnimationFrames;
-            frameDuration = shootFrameDuration;
-            nextAnimation = AnimationState.Shoot;
-        }
-        else if ((Mathf.Abs(moveX) > 0.01f || Mathf.Abs(moveY) > 0.01f)
-            && runAnimationFrames != null && runAnimationFrames.Length > 0)
-        {
-            frames = runAnimationFrames;
-            frameDuration = moveFrameDuration;
-            nextAnimation = AnimationState.Run;
-        }
-        else if (idleAnimationFrames != null && idleAnimationFrames.Length > 0)
-        {
-            frames = idleAnimationFrames;
-            frameDuration = idleFrameDuration;
-            nextAnimation = AnimationState.Idle;
-        }
-        else
-        {
-            return;
-        }
-
-        if (!hasAnimationState || currentAnimation != nextAnimation)
-        {
-            currentAnimation = nextAnimation;
-            hasAnimationState = true;
-            animationFrameIndex = 0;
-            animationTimer = 0f;
-        }
-
-        frameDuration = Mathf.Max(0.01f, frameDuration);
-        animationTimer += Time.deltaTime;
-        while (animationTimer >= frameDuration)
-        {
-            animationTimer -= frameDuration;
-            animationFrameIndex = (animationFrameIndex + 1) % frames.Length;
-        }
-
-        spriteRenderer.sprite = frames[animationFrameIndex];
+        r.anchorMin = Vector2.zero;
+        r.anchorMax = Vector2.one;
+        r.offsetMin = new Vector2(padding, padding);
+        r.offsetMax = new Vector2(-padding, -padding);
     }
 
     void Die()

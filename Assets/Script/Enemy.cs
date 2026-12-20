@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using JetBrains.Annotations;
+using Mono.Cecil;
 using UnityEngine;
 
 public class Enemy : MonoBehaviour
@@ -13,7 +16,13 @@ public class Enemy : MonoBehaviour
 
     public float chaseRange = 20f; // Người chơi trong tầm này thì quái đuổi theo
 
-    // Toàn bộ phần di chuyển của quái: xoay về hướng người chơi + đi tới người chơi.
+    public LayerMask obstacleLayer; // Layer của tường/vật cản, chọn trong Inspector
+    public float repathInterval = 0.5f; // Bao lâu tính lại đường một lần
+
+    private List<Vector3> path;
+    private float nextPathTime;
+
+    // Toàn bộ phần di chuyển của quái: xoay về hướng người chơi + tìm đường tới người chơi.
     // Các quái kế thừa (Knight, Acher, Mage) dùng chung, không cần viết lại.
     public void Move()
     {
@@ -21,15 +30,21 @@ public class Enemy : MonoBehaviour
 
         FaceTarget(); // Xoay trái/phải về phía người chơi
 
-        Vector3 direction = target.transform.position - transform.position;
+        if (Vector3.Distance(transform.position, target.transform.position) >= chaseRange) return;
 
-        if (direction.magnitude < chaseRange)
+        if (Time.time >= nextPathTime)
         {
-            Vector3 moveDistance = direction.normalized * speed * Time.deltaTime;
-
-            // Space.World để hướng đi không bị ảnh hưởng khi quái bị lật trái/phải
-            transform.Translate(moveDistance, Space.World);
+            nextPathTime = Time.time + repathInterval;
+            path = Pathfinder.FindPath(transform.position, target.transform.position, obstacleLayer);
         }
+
+        if (path == null) return; // Không có đường tới người chơi
+
+        // Đã tới ô cuối thì đi thẳng tới người chơi, còn không thì đi tới ô kế tiếp
+        Vector3 next = path.Count <= 1 ? target.transform.position : path[0];
+        transform.position = Vector3.MoveTowards(transform.position, next, speed * Time.deltaTime);
+
+        if (path.Count > 1 && Vector3.Distance(transform.position, next) < 0.05f) path.RemoveAt(0);
     }
 
     // Xoay quái sang trái/phải theo hướng người chơi.
@@ -53,27 +68,7 @@ public class Enemy : MonoBehaviour
 
     private void Start()
     {
-        if (target != null)
-        {
-            return;
-        }
-
         target = GameObject.Find("Player");
-        if (target == null)
-        {
-            Player1 player1 = FindFirstObjectByType<Player1>();
-            if (player1 != null)
-            {
-                target = player1.gameObject;
-                return;
-            }
-
-            PlayerScript player = FindFirstObjectByType<PlayerScript>();
-            if (player != null)
-            {
-                target = player.gameObject;
-            }
-        }
     }
 
 
